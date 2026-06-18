@@ -179,6 +179,23 @@ if not DEBUG and _env_bool("DATABASE_SSL_REQUIRE", False):
     DATABASES["default"].setdefault("OPTIONS", {})
     DATABASES["default"]["OPTIONS"]["sslmode"] = "require"
 
+# Fallback to SQLite for development if no DATABASE_URL is set
+if DEBUG and not os.getenv("DATABASE_URL"):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+
+
+
+
+
+
+
+
+
 CORS_ALLOWED_ORIGINS = _env_list(
     "CORS_ALLOWED_ORIGINS",
     ",".join(default_frontend_origins),
