@@ -1,41 +1,11 @@
 services:
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    environment:
-      - POSTGRES_DB=${DB_NAME:?DB_NAME is required}
-      - POSTGRES_USER=${DB_USER:?DB_USER is required}
-      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    networks:
-      - hvt_network
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    networks:
-      - hvt_network
-
-  hvt-web:  # ← CHANGED from 'web' to 'hvt-web'
+  hvt-web:
     build:
       context: .
       target: production
     restart: unless-stopped
     ports:
-      - "8000:8000"  # This port mapping can stay the same
+      - "8000:8000"
     env_file:
       - .env
     environment:
@@ -45,8 +15,10 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:?FRONTEND_URL is required}
       - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}
       - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:?CSRF_TRUSTED_ORIGINS is required}
-      - DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
-      - REDIS_URL=redis://redis:6379/0
+      # Use your existing external database (VPS2)
+      - DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}
+      # Use your existing Redis
+      - REDIS_URL=${REDIS_URL:-redis://saas_redis:6379/1}
       - USE_REDIS_CACHE=${USE_REDIS_CACHE:-1}
       - STATIC_ROOT=/app/staticfiles
       - EXPOSE_ADMIN=${EXPOSE_ADMIN:-1}
@@ -55,24 +27,18 @@ services:
       - COLLECTSTATIC_ON_START=1
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - DEFAULT_FROM_EMAIL=${DEFAULT_FROM_EMAIL:-noreply@hvt.dev}
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      # SSL for database connection
+      - DB_SSLMODE=${DB_SSLMODE:-require}
+    networks:
+      - hvt_network
+    # ❌ No depends_on for db/redis since they're external
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/healthz/"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
-    networks:
-      - hvt_network
 
 networks:
   hvt_network:
     driver: bridge
-
-volumes:
-  postgres_data:
-  redis_data:
