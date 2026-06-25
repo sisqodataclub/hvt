@@ -13,6 +13,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    networks:
+      - hvt_network
 
   redis:
     image: redis:7-alpine
@@ -24,18 +26,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    networks:
+      - hvt_network
 
-  web:
+  hvt-web:  # ← CHANGED from 'web' to 'hvt-web'
     build:
       context: .
       target: production
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "8000:8000"  # This port mapping can stay the same
     env_file:
       - .env
     environment:
-      - DEBUG=0
+      - DEBUG=${DEBUG:-0}
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:?ALLOWED_HOSTS is required}
       - FRONTEND_URL=${FRONTEND_URL:?FRONTEND_URL is required}
@@ -43,29 +47,31 @@ services:
       - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:?CSRF_TRUSTED_ORIGINS is required}
       - DATABASE_URL=postgres://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
       - REDIS_URL=redis://redis:6379/0
-      - USE_REDIS_CACHE=1
+      - USE_REDIS_CACHE=${USE_REDIS_CACHE:-1}
       - STATIC_ROOT=/app/staticfiles
-      - EXPOSE_ADMIN=0
-      - EXPOSE_API_DOCS=0
+      - EXPOSE_ADMIN=${EXPOSE_ADMIN:-1}
+      - EXPOSE_API_DOCS=${EXPOSE_API_DOCS:-1}
       - RUN_MIGRATIONS=1
       - COLLECTSTATIC_ON_START=1
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - DEFAULT_FROM_EMAIL=${DEFAULT_FROM_EMAIL:-noreply@hvt.dev}
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz/', timeout=3)",
-        ]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/healthz/"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
+    networks:
+      - hvt_network
+
+networks:
+  hvt_network:
+    driver: bridge
 
 volumes:
   postgres_data:
