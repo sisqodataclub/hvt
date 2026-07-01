@@ -3,6 +3,7 @@ from urllib.parse import urljoin
 from rest_framework import generics, permissions, serializers, status, views
 from rest_framework.exceptions import NotAuthenticated, PermissionDenied
 from rest_framework.response import Response
+from rest_framework.views import APIView          # added for introspection view
 from django.conf import settings
 from django.utils.encoding import force_str
 from django.views.decorators.csrf import csrf_exempt
@@ -32,6 +33,9 @@ from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
 from allauth.socialaccount.providers.github.views import GitHubOAuth2Adapter
 from allauth.socialaccount.providers.oauth2.client import OAuth2Client
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework_simplejwt.authentication import JWTAuthentication   # added
+from rest_framework_simplejwt.tokens import AccessToken, TokenError      # added
+from rest_framework.permissions import AllowAny                          # added
 import hmac
 import hashlib
 import os
@@ -93,6 +97,8 @@ from hvt.apps.authentication.tokens import (
     build_hvt_token_pair,
     HVTCookieTokenRefreshSerializer,
 )
+# 🔥 NEW IMPORT – required for API key authentication on runtime endpoints
+from hvt.apps.authentication.backends import APIKeyAuthentication
 
 
 class PasswordResetTokenValidationSerializer(serializers.Serializer):
@@ -649,7 +655,7 @@ class HVTRegisterView(RegisterView):
                 raise serializers.ValidationError(
                     (
                         "Verification email could not be sent. "
-                        
+
                     )
                 ) from exc
             raise
@@ -663,21 +669,21 @@ class HVTVerifyEmailView(VerifyEmailView):
         if "data" in kwargs:
             import urllib.parse
             import copy
-            
+
             data = kwargs["data"]
             # Make the data mutable
             if hasattr(data, "copy"):
                 mutable_data = data.copy()
             else:
                 mutable_data = copy.copy(data)
-                
+
             # URL-decode the key if it exists
             # Next.js and frontend frameworks often send URL-encoded keys (e.g. %3A instead of :)
             if "key" in mutable_data and isinstance(mutable_data["key"], str):
                 mutable_data["key"] = urllib.parse.unquote(mutable_data["key"])
-                
+
             kwargs["data"] = mutable_data
-            
+
         return super().get_serializer(*args, **kwargs)
 
 class HVTResendEmailVerificationView(ResendEmailVerificationView):
@@ -772,6 +778,87 @@ class HVTRuntimeRegisterView(HVTRegisterView):
 
     serializer_class = RuntimeRegisterSerializer
     throttle_classes = RUNTIME_REGISTER_THROTTLES
+    # 🔥 CRITICAL FIX: Add API key authentication so request.auth is set
+    authentication_classes = [APIKeyAuthentication]
+
+    def perform_create(self, serializer):
+        """
+        Create the user and generate access/refresh tokens for immediate use.
+        This overrides the parent's perform_create to set self.access_token
+        and self.refresh_token, which get_response_data expects.
+        """
+        # Call the parent to create the user
+        user = super().perform_create(serializer)
+
+        # Retrieve the API key and project from the authenticated request
+        api_key = getattr(self.request, 'auth', None)
+        project = getattr(api_key, 'project', None) if api_key else None
+
+        # Generate a JWT pair for the new user (same as login)
+        from hvt.apps.authentication.tokens import build_hvt_token_pair
+        self.access_token, self.refresh_token = build_hvt_token_pair(user, project=project)
+
+        return user
+
+
+# =============================================================================
+# 🔥 NEW: TOKEN INTROSPECTION ENDPOINT (for CV backend and other clients)
+# =============================================================================
+class TokenIntrospectView(APIView):
+    """
+    Provides token introspection for the CV backend.
+    Expects POST with 'token' field.
+    Returns {
+        "active": true/false,
+        "sub": user_id,
+        "email": user_email,
+        "org_id": ...,
+        "project_id": ...,
+        ...
+    }
+    """
+    permission_classes = [AllowAny]
+    authentication_classes = []  # no authentication required for introspection itself
+
+    def post(self, request):
+        token = request.data.get('token')
+        if not token:
+            return Response({'active': False, 'detail': 'Missing token'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            # Validate token using Django REST Framework Simple JWT
+            auth = JWTAuthentication()
+            validated_token = auth.get_validated_token(token)
+            # Extract user info from token
+            user_id = validated_token.get('user_id')
+            email = validated_token.get('email')
+            org_id = validated_token.get('org_id')
+            project_id = validated_token.get('project_id')
+            role = validated_token.get('role')
+            # Optionally fetch the user from DB to get additional fields
+            try:
+                user = User.objects.get(id=user_id)
+                is_active = user.is_active
+            except User.DoesNotExist:
+                is_active = False
+
+            # Build response compatible with CV backend's expectations
+            response_data = {
+                'active': True,
+                'sub': str(user_id),
+                'email': email,
+                'org_id': str(org_id) if org_id else None,
+                'project_id': str(project_id) if project_id else None,
+                'role': role,
+                'is_active': is_active,
+            }
+            return Response(response_data, status=status.HTTP_200_OK)
+
+        except TokenError as e:
+            # Token invalid or expired
+            return Response({'active': False, 'detail': str(e)}, status=status.HTTP_200_OK)
+        except Exception as e:
+            return Response({'active': False, 'detail': str(e)}, status=status.HTTP_200_OK)
 
 
 @csrf_exempt

@@ -13,7 +13,8 @@ from requests.exceptions import RequestException
 import logging
 import sys
 from allauth.account.adapter import get_adapter
-from allauth.account.utils import setup_user_email
+# Removed: from allauth.account.utils import setup_user_email
+from allauth.account.models import EmailAddress  # Added for direct email creation
 from hvt.apps.authentication.models import AuditLog
 from hvt.apps.authentication.identity import (
     get_control_plane_users_by_email,
@@ -131,7 +132,15 @@ def _create_registered_user(
 
             user.save()
             serializer.custom_signup(request, user)
-            setup_user_email(request, user, [])
+
+            # 🔧 FIX: Replace setup_user_email (which requires request.session) with
+            # direct EmailAddress creation because ACCOUNT_EMAIL_VERIFICATION is 'none'.
+            # This avoids AttributeError: 'WSGIRequest' object has no attribute 'session'.
+            EmailAddress.objects.get_or_create(
+                user=user,
+                email=user.email,
+                defaults={'verified': True, 'primary': True}
+            )
             return user
     except IntegrityError as exc:
         logger.exception(
@@ -161,7 +170,7 @@ def _create_registered_user(
             raise serializers.ValidationError(
                 (
                     "Verification email could not be sent. "
-                    
+
                 )
             ) from exc
         raise
@@ -588,7 +597,7 @@ class RuntimeSocialLoginSerializer(CustomSocialLoginSerializer):
         attrs = super().validate(attrs)
         user = attrs["user"]
 
-        # If dj-rest-auth and allauth caching returns a stale user instance that doesn't reflect 
+        # If dj-rest-auth and allauth caching returns a stale user instance that doesn't reflect
         # the save_user modifications, safely refresh it from the database.
         if user.pk and not user.organization_id:
             user.refresh_from_db()
@@ -844,7 +853,7 @@ class OrganizationMemberSerializer(UserAppRolesMixin, serializers.ModelSerialize
     def get_can_be_promoted(self, obj) -> bool:
         """Check if a user can be promoted to a higher role."""
         return obj.role in ["member", "admin"]
-    
+
     @extend_schema_field(serializers.BooleanField())
     def get_can_be_demoted(self, obj) -> bool:
         """Check if a user can be demoted to a lower role."""

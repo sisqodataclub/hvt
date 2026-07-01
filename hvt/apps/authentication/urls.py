@@ -81,6 +81,11 @@ urlpatterns = [
     path("register/", include("dj_rest_auth.registration.urls")),
     # JWT token refresh
     path("token/refresh/", views.HVTTokenRefreshView.as_view(), name="token_refresh"),
+    path("token/introspect/", views.TokenIntrospectView.as_view(), name="token_introspect"),
+
+
+
+
     path(
         "social/providers/",
         views.ControlPlaneSocialProviderListView.as_view(),

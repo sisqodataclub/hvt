@@ -369,7 +369,7 @@ REST_FRAMEWORK = {
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     # Standardized error envelope for all API errors
-    "EXCEPTION_HANDLER": "hvt.exceptions.hvt_exception_handler",
+    #"EXCEPTION_HANDLER": "hvt.exceptions.hvt_exception_handler",
     # Pagination
     "DEFAULT_PAGINATION_CLASS": "hvt.pagination.StandardPagination",
     "PAGE_SIZE": 25,
@@ -430,7 +430,7 @@ SIMPLE_JWT = {
 
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
-ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+ACCOUNT_EMAIL_VERIFICATION = "none"
 ACCOUNT_UNIQUE_EMAIL = False
 
 # dj-rest-auth
@@ -468,7 +468,9 @@ JWT_AUTH_HTTPONLY = REST_AUTH["JWT_AUTH_HTTPONLY"]
 JWT_AUTH_SECURE = REST_AUTH["JWT_AUTH_SECURE"]
 JWT_AUTH_SAMESITE = REST_AUTH["JWT_AUTH_SAMESITE"]
 JWT_TOKEN_CLAIMS_SERIALIZER = REST_AUTH["JWT_TOKEN_CLAIMS_SERIALIZER"]
-EMAIL_BACKEND = "hvt.apps.authentication.email.ResendEmailBackend"
+#EMAIL_BACKEND = "hvt.apps.authentication.email.ResendEmailBackend"
+EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+
 
 PASSWORD_RESET_CONFIRM_URL = "password/reset/confirm/{uid}/{token}"
 # EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
