@@ -25,7 +25,7 @@ def _runtime_invitation_default_expiry():
 
 class Organization(models.Model):
     """
-    Multi-tenant organization. Each user belogs to one organization.
+    Multi-tenant organization. Each user belongs to one organization.
     Organization isolate data and have their own settings.
     """
 
@@ -115,6 +115,14 @@ class Project(models.Model):
         help_text=(
             "Additional browser origins allowed to call runtime auth endpoints for this project. "
             "Use full origins like https://app.example.com or http://localhost:3000."
+        ),
+    )
+    # 🔥 NEW FIELD: Control email behaviour per project
+    require_email_verification = models.BooleanField(
+        default=False,
+        help_text=(
+            "If True, sends a verification link upon registration. "
+            "If False, sends a simple welcome email instead."
         ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -850,7 +858,7 @@ class Webhook(models.Model):
 
 class WebhookDelivery(models.Model):
     """
-    Log of webhook deliery attempts.
+    Log of webhook delivery attempts.
     """
 
     class Status(models.TextChoices):

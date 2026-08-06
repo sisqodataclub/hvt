@@ -1,0 +1,10 @@
+Hello {{ user_email }},
+
+Thank you for registering with {{ project_name }}.
+
+Your account has been created successfully. You can now log in at:
+
+{{ frontend_url }}/login
+
+Best regards,
+The {{ project_name }} Team

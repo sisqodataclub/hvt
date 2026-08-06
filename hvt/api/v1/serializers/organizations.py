@@ -42,7 +42,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "user_count", "created_at"]
-        
+
     @extend_schema_field(serializers.IntegerField())
     def get_user_count(self, obj) -> int:
         return obj.users.count()
@@ -90,6 +90,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "allow_signup",
             "frontend_url",
             "allowed_origins",
+            "require_email_verification",  # <-- NEW FIELD
             "created_at",
             "updated_at",
         ]

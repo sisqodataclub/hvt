@@ -5,6 +5,9 @@ from rest_framework.exceptions import NotAuthenticated, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView          # added for introspection view
 from django.conf import settings
+from django.core.mail import send_mail            # <-- NEW import for welcome emails
+from django.template.loader import render_to_string  # <-- NEW for template rendering
+from django.utils import timezone                 # <-- NEW for current year
 from django.utils.encoding import force_str
 from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
@@ -760,6 +763,9 @@ class HVTPasswordChangeView(PasswordChangeView):
     throttle_classes = PASSWORD_CHANGE_THROTTLES
 
 
+# =============================================================================
+# 🔥 UPDATED: HVTRuntimeRegisterView with per‑project email logic and templates
+# =============================================================================
 @extend_schema_view(
     post=extend_schema(
         tags=["Auth"],
@@ -767,9 +773,9 @@ class HVTPasswordChangeView(PasswordChangeView):
         description=(
             "Register an end user within the organization and project identified by "
             "the provided X-API-Key.\n\n"
-            "Verification emails are currently sent from HVT's email infrastructure. "
-            "Per-project sender branding — custom domain, sender name, and templates — "
-            "is planned for Builder tier and above."
+            "If the project requires email verification (`require_email_verification=True`), "
+            "a verification link will be sent. Otherwise, a branded welcome email is sent "
+            "using the project's frontend URL and customisable templates."
         ),
     ),
 )
@@ -778,23 +784,60 @@ class HVTRuntimeRegisterView(HVTRegisterView):
 
     serializer_class = RuntimeRegisterSerializer
     throttle_classes = RUNTIME_REGISTER_THROTTLES
-    # 🔥 CRITICAL FIX: Add API key authentication so request.auth is set
     authentication_classes = [APIKeyAuthentication]
 
     def perform_create(self, serializer):
         """
-        Create the user and generate access/refresh tokens for immediate use.
-        This overrides the parent's perform_create to set self.access_token
-        and self.refresh_token, which get_response_data expects.
+        Create the user, send either a verification or welcome email (per project),
+        and generate JWT tokens for immediate login.
         """
-        # Call the parent to create the user
-        user = super().perform_create(serializer)
+        # 1. Create the user
+        user = serializer.save(self.request)
 
-        # Retrieve the API key and project from the authenticated request
+        # 2. Determine project settings from the API key
         api_key = getattr(self.request, 'auth', None)
         project = getattr(api_key, 'project', None) if api_key else None
 
-        # Generate a JWT pair for the new user (same as login)
+        # Check if this project requires email verification
+        require_verification = getattr(project, 'require_email_verification', False)
+
+        if require_verification:
+            # FLOW A: Send verification link (allauth's default)
+            email_address = EmailAddress.objects.get(user=user, email=user.email)
+            email_address.send_confirmation(self.request._request)
+        else:
+            # FLOW B: Send branded welcome email using templates
+            frontend_url = getattr(project, 'frontend_url', None) or settings.FRONTEND_URL
+            project_name = getattr(project, 'name', 'Our Platform')
+            user_email = user.email
+
+            # Build context for the templates (includes base_email.html variables)
+            context = {
+                'user_email': user_email,
+                'project_name': project_name,
+                'frontend_url': frontend_url,
+                # Base template variables (can be overridden per project later)
+                'brand_name': getattr(settings, 'BRAND_NAME', 'HVT'),
+                'brand_domain': getattr(settings, 'BRAND_DOMAIN', 'hvt.dev'),
+                'docs_url': getattr(settings, 'DOCS_URL', 'https://docs.hvt.dev'),
+                'support_email': getattr(settings, 'SUPPORT_EMAIL', 'support@hvt.dev'),
+                'current_year': timezone.now().year,
+            }
+
+            subject = f"Welcome to {project_name}!"
+            html_message = render_to_string('emails/welcome_email.html', context)
+            plain_message = render_to_string('emails/welcome_email.txt', context)
+
+            send_mail(
+                subject,
+                plain_message,
+                settings.DEFAULT_FROM_EMAIL,
+                [user_email],
+                html_message=html_message,
+                fail_silently=False,
+            )
+
+        # 3. Generate JWT tokens for immediate login
         from hvt.apps.authentication.tokens import build_hvt_token_pair
         self.access_token, self.refresh_token = build_hvt_token_pair(user, project=project)
 

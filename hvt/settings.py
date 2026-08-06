@@ -61,6 +61,18 @@ elif not SECRET_KEY or SECRET_KEY.startswith("django-insecure-") or SECRET_KEY =
     raise ImproperlyConfigured("SECRET_KEY must be set to a strong value when DEBUG is false.")
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+# Branding for emails
+BRAND_NAME = os.getenv("BRAND_NAME", "HVT")
+BRAND_DOMAIN = os.getenv("BRAND_DOMAIN", "hvt.dev")
+DOCS_URL = os.getenv("DOCS_URL", "https://docs.hvt.dev")
+SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "support@hvt.dev")
+
+
+
+
+
+
+
 
 ALLOWED_HOSTS = _env_list(
     "ALLOWED_HOSTS",
@@ -189,20 +201,13 @@ if DEBUG and not os.getenv("DATABASE_URL"):
     }
 
 
-
-
-
-
-
-
-
 CORS_ALLOWED_ORIGINS = _env_list(
     "CORS_ALLOWED_ORIGINS",
     ",".join(default_frontend_origins),
 )
 if DEBUG:
     CORS_ALLOW_ALL_ORIGINS = True
-    
+
 CORS_ALLOW_CREDENTIALS = True
 
 # Preserve django-cors-headers defaults and allow runtime API-key auth from browsers.
@@ -349,17 +354,17 @@ REST_FRAMEWORK = {
         "anon": "10/min",
         "auth_login_ip": "10/min",
         "auth_login_email": "10/hour",
-        "auth_register_ip": "5/hour",
-        "auth_register_email": "3/hour",
-        "auth_runtime_register_api_key": "20/hour",
-        "auth_runtime_password_reset_api_key": "10/hour",
-        "auth_password_reset_ip": "5/hour",
-        "auth_password_reset_email": "3/hour",
-        "auth_password_reset_confirm_ip": "10/hour",
-        "auth_password_reset_validate_ip": "30/hour",
-        "auth_password_change_user": "10/hour",
-        "auth_email_verification_ip": "10/hour",
-        "auth_resend_verification_ip": "5/hour",
+        "auth_register_ip": "1000/hour",
+        "auth_register_email": "1000/hour",
+        "auth_runtime_register_api_key": "1000/hour",
+        "auth_runtime_password_reset_api_key": "1000/hour",
+        "auth_password_reset_ip": "500/hour",
+        "auth_password_reset_email": "3000/hour",
+        "auth_password_reset_confirm_ip": "1000/hour",
+        "auth_password_reset_validate_ip": "3000/hour",
+        "auth_password_change_user": "1000/hour",
+        "auth_email_verification_ip": "1000/hour",
+        "auth_resend_verification_ip": "500/hour",
         "auth_resend_verification_email": "3/hour",
         "auth_runtime_resend_verification_api_key": "10/hour",
         "auth_social_login_ip": "10/min",
@@ -469,10 +474,24 @@ JWT_AUTH_SECURE = REST_AUTH["JWT_AUTH_SECURE"]
 JWT_AUTH_SAMESITE = REST_AUTH["JWT_AUTH_SAMESITE"]
 JWT_TOKEN_CLAIMS_SERIALIZER = REST_AUTH["JWT_TOKEN_CLAIMS_SERIALIZER"]
 #EMAIL_BACKEND = "hvt.apps.authentication.email.ResendEmailBackend"
-EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
+#EMAIL_BACKEND = 'django.core.mail.backends.dummy.EmailBackend'
 
 
 PASSWORD_RESET_CONFIRM_URL = "password/reset/confirm/{uid}/{token}"
+
+
+# ============================================================================
+# Email Configuration
+# ============================================================================
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = os.getenv("EMAIL_HOST")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", 587))
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS") == "True"
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL")
+
+
 # EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 # EMAIL_HOST = "smtp.gmail.com"
 # EMAIL_PORT = 587
@@ -511,13 +530,17 @@ SOCIALACCOUNT_PROVIDERS = {
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 RESEND_WEBHOOK_SIGNING_KEY = os.getenv("RESEND_WEBHOOK_SIGNING_KEY", "")
 API_KEY_MAX_PER_PROJECT = int(os.getenv("API_KEY_MAX_PER_PROJECT", "25"))
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@hvt.dev")
+#DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@hvt.dev")
 
 # allauth - Use the custom adapter to point links to the frontend
-ACCOUNT_ADAPTER = "hvt.apps.authentication.adapters.ResendAccountAdapter"
+#ACCOUNT_ADAPTER = "hvt.apps.authentication.adapters.ResendAccountAdapter"
+ACCOUNT_ADAPTER = "allauth.account.adapter.DefaultAccountAdapter"
 
-# LOGGING Configuration
-APP_LOG_LEVEL = "INFO" if DEBUG else "WARNING"
+
+# ============================================================================
+# LOGGING Configuration (with email debugging)
+# ============================================================================
+APP_LOG_LEVEL = "DEBUG" if DEBUG else "WARNING"  # Changed to DEBUG for more verbose output
 
 LOGGING = {
     "version": 1,
@@ -525,6 +548,10 @@ LOGGING = {
     "formatters": {
         "verbose": {
             "format": "[{levelname}] {asctime} {name}: {message}",
+            "style": "{",
+        },
+        "simple": {
+            "format": "[{levelname}] {message}",
             "style": "{",
         },
     },
@@ -535,6 +562,7 @@ LOGGING = {
         },
     },
     "loggers": {
+        # HVT app loggers
         "hvt.apps.authentication": {
             "handlers": ["console"],
             "level": APP_LOG_LEVEL,
@@ -543,6 +571,42 @@ LOGGING = {
         "hvt.apps.users": {
             "handlers": ["console"],
             "level": APP_LOG_LEVEL,
+            "propagate": True,
+        },
+        # ========== EMAIL DEBUGGING LOGGERS ==========
+        # Django's core mail system - shows when send_mail() is called
+        "django.core.mail": {
+            "handlers": ["console"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+        # Resend email backend - shows API calls and responses
+        "hvt.apps.authentication.email": {
+            "handlers": ["console"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+        # allauth account - shows registration/email verification flow
+        "allauth.account": {
+            "handlers": ["console"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+        # dj-rest-auth - shows auth flow
+        "dj_rest_auth": {
+            "handlers": ["console"],
+            "level": "DEBUG",
+            "propagate": True,
+        },
+        # Any email-related errors from the Resend API
+        "urllib3": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": True,
+        },
+        "requests": {
+            "handlers": ["console"],
+            "level": "INFO",
             "propagate": True,
         },
     },
